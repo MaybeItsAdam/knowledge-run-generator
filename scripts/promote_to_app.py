@@ -288,6 +288,14 @@ def promote_one(src: Path, dst: Path) -> None:
     print(f"  + {src.relative_to(ROOT)} -> {dst}")
 
 
+def private_runs(path: Path) -> list:
+    """Ids of runs built from a school sheet or an unreviewed LLM road list."""
+    if not path.exists():
+        return []
+    return [r.get("id") for r in json.loads(path.read_text())
+            if (r.get("road_list") or {}).get("source") in ("school", "llm")]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected", type=int, default=320, help="Expected run count.")
@@ -316,6 +324,8 @@ def main() -> int:
     parser.add_argument("--app-dir", type=Path, default=DEFAULT_APP,
                         help="Consumer app checkout to promote into "
                              f"(default: {DEFAULT_APP}).")
+    parser.add_argument("--allow-private", action="store_true",
+                        help="Promote runs built from school or LLM road lists.")
     args = parser.parse_args()
 
     app = args.app_dir.expanduser().resolve()
@@ -335,6 +345,13 @@ def main() -> int:
     if not (runs_ok and pois_ok and qa_ok and regression_ok) and not args.allow_partial:
         print("\nRefusing to promote: validation failed. "
               "Re-run the pipeline(s), or pass --allow-partial to override.")
+        return 1
+
+    private = private_runs(ROOT / "constants" / "runPoints.json")
+    if private and not args.allow_private:
+        print(f"\nRefusing to promote: {len(private)} run(s) use school or LLM road "
+              "lists, which are not for the app without permission or a human "
+              "check. Pass --allow-private to override.")
         return 1
 
     print(f"\nPromoting into {app / 'constants'} ...")

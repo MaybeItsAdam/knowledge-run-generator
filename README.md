@@ -342,6 +342,29 @@ every unmatched endpoint costs a rate-limited Nominatim round trip and fails
 preflight. Point the pipeline at existing data with `KRG_KNOWLEDGE_POIS` /
 `KRG_OSM_POIS` if it lives elsewhere.
 
+## Road-list sources and verification
+
+Each run records where its road list came from (`road_list.source`) and how far
+it has been checked (`verification.status`).
+
+| Source | Set by | Notes |
+|---|---|---|
+| `generator` | default | the bundled export |
+| `llm` | `KRG_LLM_ROADS=drafts.json` | from `scripts/llm_road_lists.py`; a draft |
+| `school` | `KRG_SCHOOL_DIR=sheets/` | run-sheet PDFs named `001.pdf`..; needs `pdftotext` |
+
+Keep school sheets and anything built from them outside this repository: they
+belong to the school. `promote_to_app.py` refuses them without
+`--allow-private`.
+
+`machine_checked` means the route drives its road list in order and passes the
+connectivity, one-way, banned-turn, taxi-access, double-back and detour checks.
+It does not mean the road list is right. `needs_review` lists what failed.
+Nothing is marked human-verified automatically.
+
+`scripts/school_accuracy.py SHEETS runPoints.json` scores a build against the
+school sheets.
+
 ### Source data
 
 The canonical street-by-street directions for all 320 runs live in two equivalent files:

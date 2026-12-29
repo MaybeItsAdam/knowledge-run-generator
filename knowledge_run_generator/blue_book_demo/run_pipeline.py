@@ -9,6 +9,7 @@ Usage:
 """
 
 import json
+from collections import Counter
 import math
 import os
 import re
@@ -21,6 +22,8 @@ DEMO_DIR = Path(__file__).parent
 PROJECT_ROOT = DEMO_DIR.parent.parent
 sys.path.append(str(PROJECT_ROOT))
 
+from knowledge_run_generator.school import GENERATOR, apply_road_lists
+from knowledge_run_generator.verify import check_route, verdict
 from knowledge_run_generator.geocoder import geocode_address, geocode_and_snap, geocode_intersection
 from knowledge_run_generator.router import (
     load_graph, get_route,
@@ -477,6 +480,10 @@ def process_runs(output_file, limit=None, export_geojson=False, network_type=Non
 
     anki_titles, run_lines = parse_intermediary_lines(inter_file)
     run_titles = canonical_run_titles(anki_titles)
+    # School run sheets and LLM drafts, when supplied, replace the export.
+    road_sources = apply_road_lists(run_lines)
+    print("Road lists: " + ", ".join(
+        f"{n} {name}" for name, n in sorted(Counter(road_sources.values()).items())))
     # Street-only view for the legacy discount router, coverage and preflight;
     # the constraint compiler consumes the full line sequence.
     intermediary_runs = {
@@ -719,6 +726,11 @@ def process_runs(output_file, limit=None, export_geojson=False, network_type=Non
         # can still widen the threshold via ``max_deviation_ratio`` in
         # ``run_specific_fixes.json``.
         run_patch = patches.get(str(run_id), {})
+        road_source = road_sources.get(run_id, GENERATOR)
+        if road_source != GENERATOR:
+            # These patches correct the bundled export, not other lists.
+            run_patch = {k: v for k, v in run_patch.items()
+                         if k not in ("remove", "rename")}
         run_config = {"skip_directness_check": False}
 
         if "max_deviation_ratio" in run_patch:
@@ -1148,6 +1160,21 @@ def process_runs(output_file, limit=None, export_geojson=False, network_type=Non
                 },
             }
 
+            road_list = list(run_lines.get(run_id, []))
+            follows = (route_source == BLUE_BOOK
+                       and full_order_metrics.get("ordered_coverage") == 1.0
+                       and not compiled.gaps)
+            checks = [
+                check_route(G, nodes, road_list=road_list,
+                            prohibited_turns=run_prohibited_turns,
+                            exempted_turns=exempted_turns or None,
+                            taxi_rules=taxi_rules, shortest_m=shortest)
+                for nodes, shortest in ((route_nodes, run_config.get("shortest_m")),
+                                        (rev_route_nodes, rev_shortest_m))
+            ]
+            run_obj["road_list"] = {"source": road_source, "roads": road_list}
+            run_obj["verification"] = verdict(*checks, follows_road_list=follows)
+
             runs_data.append(run_obj)
             processed_ids.add(run_id)
 
@@ -1215,6 +1242,8 @@ def process_runs(output_file, limit=None, export_geojson=False, network_type=Non
                 "unresolved_streets": pre.unresolved_streets,
                 # Patch applied?
                 "patched": bool(run_patch),
+                "road_list_source": road_source,
+                "verification": run_obj["verification"],
                 "exempted_turn_count": len(exempted_turns) if exempted_turns else 0,
             }
 
