@@ -759,7 +759,8 @@ def _mirror(constants, out_dir):
     import shutil
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    for name in ("runPoints.json", "knowledge_pois.json", "qa_report.json"):
+    for name in ("runPoints.json", "knowledge_pois.json", "qa_report.json",
+                 "own_runs.json", "own_qa_report.json"):
         src = constants / name
         if src.exists():
             shutil.copy2(src, out / name)
@@ -817,6 +818,45 @@ def generate_runs(spec, output, fresh, geojson):
     click.echo(f"\nOutput: {out}\nQA:     {out.parent / 'qa_report.json'}")
 
 
+def _build_own(constants, *, select_ids=None, refresh_rules=False):
+    """Route our own runs from the endpoints in constants/runPoints.json."""
+    from knowledge_run_generator.own_routes import build_own_runs, validate_own
+
+    base = constants / "runPoints.json"
+    if not base.exists():
+        raise click.ClickException(f"{base} not found. Run `krg generate runs` first: "
+                                   "it works out where each run starts and ends.")
+    runs, qa = build_own_runs(
+        base, constants / "own_runs.json", constants / "own_qa_report.json",
+        constants / "road_rules.json", select_ids=select_ids,
+        refresh_rules=refresh_rules, echo=click.echo)
+    varied = sum(1 for r in runs if any(
+        (r[k] or {}).get("variants") for k in ("route", "routeReverse")))
+    click.echo(f"Own runs: {len(runs)}, {varied} with a time of day note, rules checked "
+               f"{qa['_provenance']['rules_checked_on']}")
+    return validate_own(runs, qa)
+
+
+@generate.command("own")
+@click.argument("spec", required=False)
+@click.option("--refresh-rules", is_flag=True,
+              help="Fetch the timed road rules again instead of reusing "
+                   "constants/road_rules.json.")
+def generate_own(spec, refresh_rules):
+    """Route our own runs: shortest legal route, plus timed variants.
+
+    Needs constants/runPoints.json (`krg generate runs`) for the endpoints.
+    SPEC selects runs as in `generate runs`.
+    """
+    _repo, _scripts, constants = _repo_paths()
+    problems = _build_own(constants, select_ids=_parse_id_spec(spec) if spec else None,
+                          refresh_rules=refresh_rules)
+    for p in problems:
+        click.echo(f"  ! {p}")
+    if problems and not spec:
+        raise click.ClickException("Own runs are not fit to promote.")
+
+
 @generate.command("pois")
 @click.option("--output", "-o", type=click.Path(dir_okay=False), default=None,
               help="Output knowledge_pois.json (default: constants/knowledge_pois.json).")
@@ -862,8 +902,11 @@ def generate_pois(output, pdf, token, env_file, limit, no_enrich):
               help="Resume run generation instead of regenerating from scratch.")
 @click.option("--no-enrich", is_flag=True,
               help="Skip borough + yellow-badge sector enrichment.")
-def generate_all(out_dir, pdf, token, env_file, skip_pois, skip_osm, resume, no_enrich):
-    """Rebuild every data set: POIs -> OSM gazetteer -> all 320 runs.
+@click.option("--refresh-rules", is_flag=True,
+              help="Fetch the timed road rules again before routing our own runs.")
+def generate_all(out_dir, pdf, token, env_file, skip_pois, skip_osm, resume, no_enrich,
+                 refresh_rules):
+    """Rebuild every data set: POIs -> OSM gazetteer -> all 320 runs -> our own runs.
 
     With ``--out-dir`` the validated outputs are also copied there (only if all
     320 runs are present and the POI set is non-empty), which is how a consumer
@@ -902,7 +945,11 @@ def generate_all(out_dir, pdf, token, env_file, skip_pois, skip_osm, resume, no_
             qa.unlink()
     process_runs(runs_out, limit=None)
 
+    click.echo(f"\n{'='*60}\nOwn runs: shortest legal routes and timed variants\n{'='*60}")
+    own_problems = _build_own(constants, refresh_rules=refresh_rules)
+
     problems, nruns, npois = _validate_outputs(constants)
+    problems.extend(own_problems)
     click.echo(f"\nValidation: {nruns}/320 runs present, {npois} POIs")
     for p in problems:
         click.echo(f"  ! {p}")

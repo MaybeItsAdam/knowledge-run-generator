@@ -35,7 +35,30 @@ reported but non-gating; why both ordered metrics are tracked).
 - Override the profile with `KRG_GRAPH_NETWORK_TYPE` or `--network-type`:
   `taxi` (default), `drive`, `drive_service`.
 
+## Our Own Runs (what the app ships)
+- `krg generate own` (`own_routes.py`) routes all 320 pairs, each way, as the
+  shortest legal taxi route. It reads `constants/runPoints.json` only for the
+  start and end nodes and never a road list, so its output carries none.
+  Outputs: `constants/own_runs.json`, `own_qa_report.json`.
+- `road_rules.py` holds closures, timed road bans and timed turn bans as data
+  with a source and a check date, cached in `constants/road_rules.json`
+  (gitignored). Refresh with `--refresh-rules` (Overpass) or, when Overpass is
+  down, `scripts/rules_from_extract.py EXTRACT.osm.pbf`.
+- The usual route is the one with no timed ban in force. Where it uses a timed
+  street, `route.variants` says when, why and how to go instead (`kind`:
+  `detour`, `access` when the run starts or ends on that street, `none` when
+  there is no legal way).
+- Unlike the Blue Book build, a road in `TEMPORARY_CLOSURES` is closed here:
+  the run goes round it, an endpoint on it moves to the nearest open road, and
+  `route_notice` says so. When it reopens, remove the entry and rebuild.
+- `validate_own` is the promotion gate: 320 runs, all `own`, legal and
+  taxi-legal both ways, dated, no road list, no raw OSM ids in the wording.
+- `promote_to_app.py` promotes these by default; `--runs blue_book` promotes
+  the Blue Book build, under its own fidelity and regression gates.
+
 ## Route Source: Blue Book or Crow-Flies
+These are the build that finds the endpoints and measures fidelity. The app no
+longer ships its routes.
 - Every run ships `route_source`: `blue_book` when its Blue Book sequence
   passes every gate, else `crow_flies` with `route_source_reason` (plain
   English, no em dashes: "Hammersmith Bridge is closed to motor vehicles",

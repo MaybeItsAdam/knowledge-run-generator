@@ -31,7 +31,7 @@ jobs:
       - name: Install package
         run: |
           python -m pip install --upgrade pip
-          pip install -e .
+          pip install -e . pytest
 
       - name: Compile-check all Python sources
         run: |
@@ -39,7 +39,7 @@ jobs:
 
       - name: Run unit tests
         run: |
-          python -m unittest discover -s tests -v
+          python -m pytest -q tests
 
       # The full route regression needs constants/qa_report.json, which is a
       # build artefact requiring the OSM graph — CI can't produce one, so the

@@ -47,7 +47,8 @@ Subcommands:
 
 | Command | Purpose |
 |---------|---------|
-| `krg generate all` | One-shot rebuild of every dataset the app consumes (POIs → OSM gazetteer → 320 runs → promote into the-blue-app). |
+| `krg generate own` | Route our own runs: shortest legal route each way, plus the way to go at restricted times. |
+| `krg generate all` | One-shot rebuild of every dataset the app consumes (POIs → OSM gazetteer → 320 runs → our own runs). |
 | `krg web` | Launch the local map-first web app (recommended). |
 | `krg route ORIGIN DESTINATION` | Generate one run via the session API and print The Call. |
 | `krg run ORIGIN DESTINATION` | Legacy run command (landmarks + caller pipeline). |
@@ -341,6 +342,59 @@ Running `krg generate runs` against an empty `constants/` still works, but
 every unmatched endpoint costs a rate-limited Nominatim round trip and fails
 preflight. Point the pipeline at existing data with `KRG_KNOWLEDGE_POIS` /
 `KRG_OSM_POIS` if it lives elsewhere.
+
+## Our own runs
+
+`krg generate own` works out the shortest legal taxi route for each of the 320
+pairs, both ways, from OpenStreetMap alone. It takes the start and end points
+from `constants/runPoints.json` (so run `krg generate runs` first) and never
+reads a road list. `krg generate all` does both.
+
+Streets that are shut at certain times give the run a second route:
+
+```json
+"variants": [{
+  "kind": "detour",
+  "when": "Mon-Fri 07:00-19:00",
+  "note": "Gracechurch Street is closed to cabs.",
+  "route": { "geometry": {}, "distance": 0, "duration": 0, "steps": [] }
+}]
+```
+
+The restrictions are fetched from Overpass into `constants/road_rules.json`,
+each with its source and the date it was checked. Pass `--refresh-rules` to
+fetch them again. If Overpass is down, build the file from a Geofabrik extract
+(needs `pip install osmium`):
+
+```bash
+python scripts/rules_from_extract.py greater-london.osm.pbf
+```
+
+They are only as good as OpenStreetMap: a restriction nobody has mapped is
+missing. Data (c) OpenStreetMap contributors, ODbL.
+
+## Road-list sources and verification
+
+Each run records where its road list came from (`road_list.source`) and how far
+it has been checked (`verification.status`).
+
+| Source | Set by | Notes |
+|---|---|---|
+| `generator` | default | the bundled export |
+| `llm` | `KRG_LLM_ROADS=drafts.json` | from `scripts/llm_road_lists.py`; a draft |
+| `school` | `KRG_SCHOOL_DIR=sheets/` | run-sheet PDFs named `001.pdf`..; needs `pdftotext` |
+
+Keep school sheets and anything built from them outside this repository: they
+belong to the school. `promote_to_app.py` refuses them without
+`--allow-private`.
+
+`machine_checked` means the route drives its road list in order and passes the
+connectivity, one-way, banned-turn, taxi-access, double-back and detour checks.
+It does not mean the road list is right. `needs_review` lists what failed.
+Nothing is marked human-verified automatically.
+
+`scripts/school_accuracy.py SHEETS runPoints.json` scores a build against the
+school sheets.
 
 ### Source data
 
