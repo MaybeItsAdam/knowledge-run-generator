@@ -395,6 +395,11 @@ _normalise = _canonical_normalise
 # Main pipeline
 # ---------------------------------------------------------------------------
 
+def _estimate_duration(distance_m):
+    """Estimate seconds at 20 km/h average in central London."""
+    return round((distance_m / 1000) / 20 * 3600, 1)
+
+
 def process_runs(output_file, limit=None, export_geojson=False, network_type=None,
                  select_ids=None, cache_dir=None):
     """Process Blue Book runs into ``output_file``.
@@ -1089,10 +1094,6 @@ def process_runs(output_file, limit=None, export_geojson=False, network_type=Non
             fwd_meta = _extract_route_metadata(G, route_nodes)
             rev_meta = _extract_route_metadata(G, rev_route_nodes) if rev_route_nodes else {"total_distance": 0, "streets_traversed": []}
 
-            def _estimate_duration(distance_m):
-                """Estimate seconds at 20 km/h average in central London."""
-                return round((distance_m / 1000) / 20 * 3600, 1)
-
             fwd_distance = fwd_meta["total_distance"]
             rev_distance = rev_meta["total_distance"]
             fwd_duration = _estimate_duration(fwd_distance)
@@ -1163,7 +1164,8 @@ def process_runs(output_file, limit=None, export_geojson=False, network_type=Non
             road_list = list(run_lines.get(run_id, []))
             follows = (route_source == BLUE_BOOK
                        and full_order_metrics.get("ordered_coverage") == 1.0
-                       and not compiled.gaps)
+                       # A bare "Comply Roundabout" row names no road.
+                       and all(g.strip().upper() == "ROUNDABOUT" for g in compiled.gaps))
             checks = [
                 check_route(G, nodes, road_list=road_list,
                             prohibited_turns=run_prohibited_turns,

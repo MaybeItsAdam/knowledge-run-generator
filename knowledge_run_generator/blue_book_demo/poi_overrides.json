@@ -284,6 +284,17 @@
     51.47,
     -0.1384
   ],
+  "HIGHBURY GROVE N5": {
+    "lat": 51.5524808,
+    "lon": -0.098335,
+    "on_street": "HIGHBURY GROVE",
+    "note": "The street tier picks the stretch nearest the N5 centre, and after the 2026-12 graph rebuild that became the Baalbec Road corner, which is where HIGHBURY FIELDS N5 sets down. Pinned to the point the app already shipped, 294 m north on the same street.",
+    "source": "OSM way 'Highbury Grove' at Melody Lane; set-down node 213632423",
+    "place": [
+      51.5524808,
+      -0.098335
+    ]
+  },
   "HIGHBURY FIELDS N5": [
     51.5502,
     -0.101

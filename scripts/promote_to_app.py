@@ -47,10 +47,22 @@ QA_SRC = ROOT / "constants" / "qa_report.json"
 POIS_SRC = ROOT / "constants" / "knowledge_pois.json"
 BOROUGHS_SRC = ROOT / "constants" / "london_boroughs.geojson"
 
-DESTINATION_NAMES = {
-    RUNS_SRC: "runPoints.json",
-    QA_SRC: "qa_report.json",
-    POIS_SRC: "knowledgePois.json",
+OWN_RUNS_SRC = ROOT / "constants" / "own_runs.json"
+OWN_QA_SRC = ROOT / "constants" / "own_qa_report.json"
+
+# What the app gets for each choice of --runs. "own" is what ships; the Blue
+# Book build stays promotable for comparison and for its regression gates.
+DESTINATIONS = {
+    "own": {
+        OWN_RUNS_SRC: "runPoints.json",
+        OWN_QA_SRC: "qa_report.json",
+        POIS_SRC: "knowledgePois.json",
+    },
+    "blue_book": {
+        RUNS_SRC: "runPoints.json",
+        QA_SRC: "qa_report.json",
+        POIS_SRC: "knowledgePois.json",
+    },
 }
 
 
@@ -64,10 +76,10 @@ def _load_json(path: Path):
         return None
 
 
-def validate_runs(expected: int) -> tuple[bool, list[int]]:
-    runs = _load_json(RUNS_SRC)
+def validate_runs(expected: int, src: Path = RUNS_SRC) -> tuple[bool, list[int]]:
+    runs = _load_json(src)
     if not isinstance(runs, list):
-        print(f"  ! {RUNS_SRC} missing or not a list")
+        print(f"  ! {src} missing or not a list")
         return False, list(range(1, expected + 1))
     present = {r.get("id") for r in runs if isinstance(r, dict)}
     missing = [i for i in range(1, expected + 1) if i not in present]
@@ -223,6 +235,23 @@ def validate_qa(min_passed: int) -> bool:
     return ok
 
 
+def validate_own_runs(expected: int) -> bool:
+    """Our own runs: every one legal both ways, dated, and free of road lists."""
+    from knowledge_run_generator.own_routes import validate_own
+
+    runs, qa = _load_json(OWN_RUNS_SRC), _load_json(OWN_QA_SRC)
+    if not isinstance(runs, list) or not isinstance(qa, dict):
+        print("  ! own runs missing; run `krg generate own` first")
+        return False
+    problems = validate_own(runs, qa, expected)
+    for problem in problems:
+        print(f"  ! {problem}")
+    if not problems:
+        when = (qa.get("_provenance") or {}).get("rules_checked_on")
+        print(f"  own runs: {len(runs)} legal both ways, rules checked {when} \u2713")
+    return not problems
+
+
 def validate_regression() -> bool:
     """Diff this build against the committed baseline.
 
@@ -298,6 +327,8 @@ def private_runs(path: Path) -> list:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", choices=sorted(DESTINATIONS), default="own",
+                        help="Which routes to promote (default: own).")
     parser.add_argument("--expected", type=int, default=320, help="Expected run count.")
     # Floor at the honest pass count under the stricter gates (constraints
     # pinned to the run, loop repair, the gross-detour and radius sanity gate):
@@ -337,17 +368,22 @@ def main() -> int:
         return 1
 
     print(f"Validating generator outputs in {ROOT / 'constants'} ...")
-    runs_ok, _missing = validate_runs(args.expected)
+    own = args.runs == "own"
+    runs_ok, _missing = validate_runs(args.expected, OWN_RUNS_SRC if own else RUNS_SRC)
     pois_ok = validate_pois(args.min_pois, args.min_enriched_pois)
-    qa_ok = validate_qa(args.min_passed)
-    regression_ok = True if args.skip_regression else validate_regression()
+    if own:
+        # The Blue Book fidelity and regression gates judge Blue Book routes.
+        qa_ok, regression_ok = validate_own_runs(args.expected), True
+    else:
+        qa_ok = validate_qa(args.min_passed)
+        regression_ok = True if args.skip_regression else validate_regression()
 
     if not (runs_ok and pois_ok and qa_ok and regression_ok) and not args.allow_partial:
         print("\nRefusing to promote: validation failed. "
               "Re-run the pipeline(s), or pass --allow-partial to override.")
         return 1
 
-    private = private_runs(ROOT / "constants" / "runPoints.json")
+    private = private_runs(OWN_RUNS_SRC if own else RUNS_SRC)
     if private and not args.allow_private:
         print(f"\nRefusing to promote: {len(private)} run(s) use school or LLM road "
               "lists, which are not for the app without permission or a human "
@@ -355,7 +391,7 @@ def main() -> int:
         return 1
 
     print(f"\nPromoting into {app / 'constants'} ...")
-    for src, name in DESTINATION_NAMES.items():
+    for src, name in DESTINATIONS[args.runs].items():
         promote_one(src, app / "constants" / name)
     build_zones(app)
     print("\nDone.")
